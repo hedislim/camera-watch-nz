@@ -14,8 +14,10 @@ It is a GPS proximity alert app (like Waze or Radarbot). It does not detect rada
 - Keep-screen-awake (Wake Lock), home-screen install (PWA manifest + offline shell).
 
 ## Camera data
-- Main source: OpenStreetMap nodes tagged `highway=speed_camera` and `type=enforcement` relations, fetched on the phone from the Overpass API and cached for 7 days (Settings > Refresh camera data).
-- `data.js` holds points confirmed in official records (`SEED_CAMERAS`) and NZTA's published site list (names only; NZTA doesn't publish coordinates). Add more points to `SEED_CAMERAS` to extend the built-in list.
+- Main source: `cameras.js`, NZTA's official "Fixed safety camera locations" list with GPS coordinates (139 cameras: 61 spot speed, 36 red light, 42 average speed; updated by NZTA 1 October 2026). Built into the app, so it works with no download.
+- `data.js` holds any extra cameras you add (`SEED_CAMERAS`).
+- Settings > "Check OpenStreetMap for extra cameras" adds community-mapped cameras from OpenStreetMap, if the phone can reach the Overpass API.
+- Cameras you mark in the app are saved on that phone only.
 - Live crowd-sourced reports: see the `fetchLiveReports` hook in `app.js`.
 
 ## Hosting
@@ -26,4 +28,4 @@ Must be served over https (iPhone only gives location to secure sites). Any stat
 Then open the link in Safari on the iPhone, tap Share > Add to Home Screen.
 
 ## Files
-`index.html` (layout and styles), `app.js` (app), `geo.js` (distance/bearing/alert maths and OSM parsing), `data.js` (built-in data), `sw.js` (offline shell), `manifest.webmanifest`, `icons/`, `vendor/` (MapLibre GL JS 4.7.1, BSD-3 licence).
+`index.html` (layout and styles), `app.js` (app), `geo.js` (distance/bearing/alert maths and OSM parsing), `cameras.js` (NZTA camera list), `data.js` (extra cameras), `sw.js` (offline shell), `manifest.webmanifest`, `icons/`, `vendor/` (MapLibre GL JS 4.7.1, BSD-3 licence).

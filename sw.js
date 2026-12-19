@@ -1,6 +1,6 @@
 /* Offline shell for Camera Watch NZ. Map tiles and camera data are fetched live; the app itself opens without a connection. */
-const VERSION = 'cw-v1';
-const SHELL = ['./', 'index.html', 'app.js', 'geo.js', 'data.js', 'manifest.webmanifest', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
+const VERSION = 'cw-v2';
+const SHELL = ['./', 'index.html', 'app.js', 'geo.js', 'data.js', 'cameras.js', 'manifest.webmanifest', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

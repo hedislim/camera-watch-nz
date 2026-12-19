@@ -2,7 +2,8 @@
 (function () {
   'use strict';
   const G = window.Geo;
-  const DATA = window.CAMERA_DATA;
+  const DATA = window.CAMERA_DATA || { SEED_CAMERAS: [] };
+  const NZTA = window.NZTA_CAMERAS || { AS_OF: '', list: [] };
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -22,7 +23,7 @@
   const OSM_QUERY = '[out:json][timeout:90];(node["highway"="speed_camera"](' + NZ_BBOX + ');relation["type"="enforcement"]["enforcement"~"^(maxspeed|traffic_signals|average_speed)$"](' + NZ_BBOX + '););out body;>;out skel qt;';
   const OSM_KEY = 'cw.osm.v1';
   const OSM_MAX_AGE = 7 * 864e5;
-  const COLORS = { speed: '#ff3b30', redlight: '#ffcc00', average: '#a259ff', custom: '#2fd27a' };
+  const COLORS = { speed: '#ff3045', redlight: '#f5b301', average: '#8b5cf6', custom: '#27d17f' };
 
   // ---------- State ----------
   let osm = LS.get(OSM_KEY, null); // {at, cams}
@@ -40,12 +41,20 @@
   let meAdded = false;
 
   function rebuildCams() {
-    cams = G.mergeCameras([mine.map((c) => Object.assign({}, c, { type: 'custom' })), DATA.SEED_CAMERAS, (osm && osm.cams) || []], 30);
+    cams = G.mergeCameras([mine.map((c) => Object.assign({}, c, { type: 'custom' })), NZTA.list, DATA.SEED_CAMERAS, (osm && osm.cams) || []], 30);
     if (map && map.getSource('cams')) map.getSource('cams').setData(toGeoJSON(cams));
+    if (map && map.getSource('zones')) map.getSource('zones').setData(zonesGeoJSON());
     renderDataNote();
     if ($('listSheet').classList.contains('show')) renderList();
   }
   const activeCams = () => (S.redlight ? cams : cams.filter((c) => c.type !== 'redlight'));
+
+  // Lines joining the two (or more) cameras of each average-speed section.
+  function zonesGeoJSON() {
+    const z = {};
+    for (const c of NZTA.list) if (c.zone) (z[c.zone] = z[c.zone] || []).push(c);
+    return { type: 'FeatureCollection', features: Object.keys(z).filter((k) => z[k].length > 1).map((k) => ({ type: 'Feature', properties: { zone: k }, geometry: { type: 'LineString', coordinates: z[k].map((c) => [c.lon, c.lat]) } })) };
+  }
 
   function toGeoJSON(list) {
     return { type: 'FeatureCollection', features: list.map((c) => ({ type: 'Feature', id: undefined, properties: { id: c.id, type: c.type, limit: c.limit || '' }, geometry: { type: 'Point', coordinates: [c.lon, c.lat] } })) };
@@ -54,7 +63,7 @@
   // ---------- Camera data from OpenStreetMap ----------
   async function loadOsmCameras(force) {
     if (!force && osm && Date.now() - osm.at < OSM_MAX_AGE) return;
-    setChip('data', 'Updating camera data…');
+    if (force) setChip('data', 'Checking OpenStreetMap…');
     let lastErr = null;
     for (const url of OVERPASS) {
       const ctl = new AbortController();
@@ -69,7 +78,7 @@
         clearTimeout(timer);
         setChip('data', null);
         rebuildCams();
-        if (force) toast(list.length + ' cameras loaded from OpenStreetMap');
+        if (force) toast(list.length ? list.length + ' cameras found on OpenStreetMap, extras added' : 'No extra cameras on OpenStreetMap');
         return;
       } catch (e) {
         clearTimeout(timer);
@@ -77,7 +86,7 @@
       }
     }
     setChip('data', null);
-    toast(osm ? 'Couldn\u2019t refresh, using saved camera data' : 'Couldn\u2019t load camera data. Check your connection and try Refresh.');
+    if (force) toast('Couldn\u2019t reach OpenStreetMap just now. The official NZTA list is still loaded.');
     console.warn('Overpass failed', lastErr);
   }
 
@@ -160,8 +169,13 @@
 
     // Cameras, clustered when zoomed out
     if (!map.getSource('cams')) map.addSource('cams', { type: 'geojson', data: toGeoJSON(cams), cluster: true, clusterMaxZoom: 10, clusterRadius: 42 });
+    if (!map.getSource('zones')) map.addSource('zones', { type: 'geojson', data: zonesGeoJSON() });
+    if (!map.getLayer('avg-zones')) {
+      map.addLayer({ id: 'avg-zones-glow', type: 'line', source: 'zones', minzoom: 8, layout: { 'line-cap': 'round' }, paint: { 'line-color': '#8b5cf6', 'line-width': 10, 'line-opacity': 0.18, 'line-blur': 4 } });
+      map.addLayer({ id: 'avg-zones', type: 'line', source: 'zones', minzoom: 8, layout: { 'line-cap': 'round' }, paint: { 'line-color': '#a78bfa', 'line-width': 2.5, 'line-dasharray': [2, 2] } });
+    }
     if (!map.getLayer('cam-cluster')) {
-      map.addLayer({ id: 'cam-cluster', type: 'circle', source: 'cams', filter: ['has', 'point_count'], paint: { 'circle-color': '#e4002b', 'circle-opacity': 0.9, 'circle-radius': ['step', ['get', 'point_count'], 16, 10, 20, 40, 26], 'circle-stroke-width': 3, 'circle-stroke-color': '#fff' } });
+      map.addLayer({ id: 'cam-cluster', type: 'circle', source: 'cams', filter: ['has', 'point_count'], paint: { 'circle-color': '#e4002b', 'circle-opacity': 0.92, 'circle-radius': ['step', ['get', 'point_count'], 15, 10, 19, 40, 24], 'circle-stroke-width': 2, 'circle-stroke-color': 'rgba(255,255,255,.85)' } });
       map.addLayer({ id: 'cam-cluster-n', type: 'symbol', source: 'cams', filter: ['has', 'point_count'], layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': ['Noto Sans Bold'], 'text-size': 14, 'text-allow-overlap': true }, paint: { 'text-color': '#fff' } });
       map.addLayer({ id: 'cam-pt', type: 'symbol', source: 'cams', filter: ['!', ['has', 'point_count']], layout: { 'icon-image': ['concat', 'cam-', ['get', 'type']], 'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.7, 14, 1, 17, 1.25], 'icon-allow-overlap': true, 'icon-pitch-alignment': 'viewport', 'icon-rotation-alignment': 'viewport' } });
       map.addLayer({ id: 'cam-limit', type: 'symbol', source: 'cams', minzoom: 13, filter: ['all', ['!', ['has', 'point_count']], ['!=', ['get', 'limit'], '']], layout: { 'text-field': ['concat', ['to-string', ['get', 'limit']], ' km/h'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-offset': [0, 1.9], 'text-allow-overlap': false }, paint: { 'text-color': '#fff', 'text-halo-color': '#000', 'text-halo-width': 1.5 } });
@@ -243,8 +257,9 @@
     const d = fix ? G.distance(fix.lat, fix.lon, c.lat, c.lon) : null;
     const div = document.createElement('div');
     div.className = 'pop';
-    div.innerHTML = '<b>' + esc(G.TYPE[c.type] || 'Camera') + (c.limit ? ' · ' + esc(c.limit) + ' km/h' : '') + '</b>' +
-      (c.name ? '<span>' + esc(c.name) + '</span>' : '') +
+    div.innerHTML = '<div class="k" style="color:' + COLORS[c.type] + '">' + esc(G.TYPE[c.type] || 'Camera') + (c.limit ? ' · ' + esc(c.limit) + ' km/h' : '') + '</div>' +
+      '<b>' + esc(c.name || G.TYPE[c.type]) + '</b>' + (c.region ? '<span>' + esc(c.region) + '</span>' : '') +
+      (c.zone ? '<span>One end of an average-speed section</span>' : '') +
       (d != null ? '<span>' + esc(fmtDist(d)) + ' from you</span>' : '') +
       '<span>Source: ' + esc(c.src || 'You') + '</span>' +
       (c.type === 'custom' ? '<button type="button">Remove this spot</button>' : '');
@@ -445,8 +460,8 @@
     alerted.clear();
     speedKmh = null; renderSpeed();
     $('next').classList.add('idle');
-    $('nextSign').className = 'roundel none'; $('nextSign').textContent = 'CAM';
-    $('nextDist').textContent = 'Press Start';
+    setSign(null); $('prog').style.width = '0';
+    $('nextDist').textContent = 'Ready';
     $('nextName').textContent = cams.length + ' cameras on the map';
     updateRecenter();
   }
@@ -484,28 +499,40 @@
   // ---------- Rendering ----------
   function fmtDist(m) { return m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + ' km' : Math.round(m / 10) * 10 + ' m'; }
 
+  const CAM_GLYPH = '<svg viewBox="0 0 24 24"><path d="M3 8.5A1.5 1.5 0 0 1 4.5 7h9A1.5 1.5 0 0 1 15 8.5v7a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 3 15.5z" fill="#0b0b0b"/><path d="M15 10.5l6-3v9l-6-3z" fill="#0b0b0b"/><circle cx="8" cy="12" r="2.2" fill="#fff"/></svg>';
+  const RL_GLYPH = '<svg viewBox="0 0 30 30"><rect x="10" y="3" width="10" height="24" rx="3" fill="#0b0d10" stroke="#3a3f47"/><circle cx="15" cy="9" r="3" fill="#ff3045"/><circle cx="15" cy="15" r="3" fill="#f5b301"/><circle cx="15" cy="21" r="3" fill="#27d17f"/></svg>';
+  function setSign(c) {
+    const sign = $('nextSign');
+    if (c && c.type === 'redlight') { sign.className = 'sign rl'; sign.innerHTML = RL_GLYPH; }
+    else if (c && c.limit) { sign.className = 'sign'; sign.textContent = String(c.limit); }
+    else if (c && c.type === 'average') { sign.className = 'sign avg'; sign.textContent = 'AVG'; }
+    else { sign.className = 'sign'; sign.innerHTML = CAM_GLYPH; }
+  }
+
   function renderSpeed() {
     const el = $('spd');
     el.textContent = speedKmh == null ? '--' : String(Math.round(speedKmh < 2 ? 0 : speedKmh));
+    const frac = speedKmh == null ? 0 : Math.min(Math.max(speedKmh, 0) / 140, 1);
+    $('ring').setAttribute('stroke-dasharray', (207 * frac).toFixed(1) + ' 277');
     const lim = currentTarget && currentTarget.limit;
     $('speed').classList.toggle('over', !!(lim && speedKmh && speedKmh > lim + 2));
   }
 
   function renderNext(near) {
-    const box = $('next'), sign = $('nextSign');
+    const box = $('next');
     if (!driving) return;
     if (!near) {
       box.classList.add('idle');
-      sign.className = 'roundel none'; sign.textContent = 'CAM';
-      $('nextDist').textContent = 'No camera ahead';
+      setSign(null); $('prog').style.width = '0';
+      $('nextDist').textContent = 'Clear road';
       $('nextName').textContent = fix ? 'Watching ' + activeCams().length + ' cameras' : 'Finding your location…';
       return;
     }
     box.classList.remove('idle');
     const c = near.cam;
-    if (c.type === 'redlight') { sign.className = 'roundel rl'; sign.innerHTML = '<svg viewBox="0 0 30 30"><rect x="10" y="3" width="10" height="24" rx="3" fill="#111" stroke="#555"/><circle cx="15" cy="9" r="3" fill="#ff3b30"/><circle cx="15" cy="15" r="3" fill="#ffcc00"/><circle cx="15" cy="21" r="3" fill="#2fd27a"/></svg>'; }
-    else if (c.limit) { sign.className = 'roundel'; sign.textContent = String(c.limit); }
-    else { sign.className = 'roundel none'; sign.textContent = c.type === 'average' ? 'AVG' : 'CAM'; }
+    setSign(c);
+    const far = STAGES[S.stages][0] + 400;
+    $('prog').style.width = Math.round(Math.min(1, Math.max(0, 1 - near.dist / far)) * 100) + '%';
     const d = fmtDist(near.dist).split(' ');
     $('nextDist').innerHTML = esc(d[0]) + '<i>' + esc(d[1]) + '</i>';
     $('nextName').textContent = (G.TYPE[c.type] || 'Camera') + (c.name ? ' · ' + c.name : '');
@@ -513,40 +540,40 @@
   }
 
   function renderDataNote() {
-    const n = (osm && osm.cams.length) || 0;
     const when = osm ? new Date(osm.at).toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', year: 'numeric' }) : 'not yet';
     const byType = { speed: 0, redlight: 0, average: 0, custom: 0 };
     for (const c of cams) byType[c.type] = (byType[c.type] || 0) + 1;
-    $('dataNote').innerHTML = '<b>' + cams.length + ' cameras</b> on the map: ' + byType.speed + ' speed, ' + byType.redlight + ' red-light, ' + byType.average + ' average-speed, ' + byType.custom + ' marked by you.<br>' +
-      n + ' from OpenStreetMap (updated ' + esc(when) + '), ' + DATA.SEED_CAMERAS.length + ' from official records. NZTA lists about ' + DATA.OFFICIAL_SITES.length + ' fixed sites, so compare with the Official list tab.';
+    $('stats').innerHTML = [[byType.speed, 'Speed'], [byType.redlight, 'Red light'], [byType.average, 'Avg speed']].map((x) => '<div><b>' + x[0] + '</b><span>' + x[1] + '</span></div>').join('');
+    const extra = cams.filter((c) => c.src === 'OpenStreetMap').length;
+    $('dataNote').innerHTML = 'From NZTA\u2019s official fixed camera list, updated ' + esc(NZTA.AS_OF) + '. ' +
+      (byType.custom ? byType.custom + ' marked by you. ' : '') + (extra ? extra + ' extra from OpenStreetMap (checked ' + esc(when) + '). ' : '') +
+      'Six cameras inside the Waterview Tunnel show as one.';
     if (!driving) $('nextName').textContent = cams.length + ' cameras on the map';
   }
 
-  let tab = 'map';
+  let tab = 'near';
+  function rowHTML(c, right) {
+    const tag = { speed: 'S', redlight: 'R', average: 'A', custom: '+' }[c.type] || 'S';
+    return '<button class="row" data-id="' + esc(c.id) + '"><span class="badge" style="background:' + COLORS[c.type] + '">' + tag + '</span>' +
+      '<span class="t"><b>' + esc(c.name || G.TYPE[c.type]) + '</b><span>' + esc(G.TYPE[c.type]) + (c.limit ? ' · ' + esc(c.limit) + ' km/h' : '') + (c.region ? ' · ' + esc(c.region) : '') + '</span></span>' +
+      (right ? '<span class="d">' + esc(right) + '</span>' : '') + '</button>';
+  }
+  const matches = (c, q) => !q || ((c.name || '') + ' ' + (c.region || '') + ' ' + G.TYPE[c.type]).toLowerCase().includes(q);
   function renderList() {
     const q = $('q').value.trim().toLowerCase();
-    if (tab === 'map') {
+    if (tab === 'near') {
       const ref = fix || (map ? { lat: map.getCenter().lat, lon: map.getCenter().lng } : null);
       let list = cams.map((c) => ({ c, d: ref ? G.distance(ref.lat, ref.lon, c.lat, c.lon) : 0 }));
-      if (q) list = list.filter((x) => ((x.c.name || '') + ' ' + G.TYPE[x.c.type]).toLowerCase().includes(q));
+      list = list.filter((x) => matches(x.c, q));
       list.sort((a, b) => a.d - b.d);
-      const shown = list.slice(0, 150);
-      $('listMap').innerHTML = (shown.length ? '' : '<p class="note">No cameras match.</p>') + shown.map((x) =>
-        '<button class="row" data-id="' + esc(x.c.id) + '"><span class="dot" style="background:' + COLORS[x.c.type] + '"></span>' +
-        '<span class="t"><b>' + esc(x.c.name || G.TYPE[x.c.type]) + '</b><span>' + esc(G.TYPE[x.c.type]) + (x.c.limit ? ' · ' + esc(x.c.limit) + ' km/h' : '') + '</span></span>' +
-        '<span class="d">' + esc(fmtDist(x.d)) + '</span></button>').join('') +
-        (list.length > 150 ? '<p class="note">Showing the nearest 150 of ' + list.length + '. Search to narrow it down.</p>' : '');
+      const shown = list.slice(0, 60);
+      $('listMap').innerHTML = shown.length ? '<div class="region"><span>' + (fix ? 'Nearest to you' : 'Nearest to the map centre') + '</span><span>' + list.length + '</span></div><div class="group">' + shown.map((x) => rowHTML(x.c, fmtDist(x.d))).join('') + '</div>' : '<p class="empty">No cameras match.</p>';
     } else {
-      const kinds = { S: 'Spot speed', R: 'Red light', A: 'Average speed' };
-      let rows = DATA.OFFICIAL_SITES;
-      if (q) rows = rows.filter((r) => r.join(' ').toLowerCase().includes(q));
-      let html = '<p class="note">NZTA\u2019s published fixed sites (' + esc(DATA.OFFICIAL_AS_OF) + '). NZTA gives names only, not exact positions, so these can\u2019t be placed on the map automatically. If one near you is missing from the map, mark it yourself in Settings.</p>';
-      let reg = '';
-      for (const r of rows) {
-        if (r[0] !== reg) { reg = r[0]; html += '<div class="region">' + esc(reg) + '</div>'; }
-        html += '<div class="row"><span class="t"><b>' + esc(r[2]) + '</b><span>' + esc(r[1]) + '</span></span><span class="tag">' + esc(kinds[r[3]]) + '</span>' + (r[4] ? '<span class="tag">' + esc(r[4]) + '</span>' : '') + '</div>';
-      }
-      $('listOff').innerHTML = html;
+      const order = ['Northland', 'Auckland', 'Waikato', 'Bay of Plenty', 'Taranaki', "Hawke's Bay", 'Manawatu-Whanganui', 'Wellington', 'Canterbury', 'Otago', 'Southland'];
+      const groups = {};
+      for (const c of cams) if (matches(c, q)) (groups[c.region || 'Other'] = groups[c.region || 'Other'] || []).push(c);
+      const keys = Object.keys(groups).sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
+      $('listOff').innerHTML = keys.length ? keys.map((k) => '<div class="region"><span>' + esc(k) + '</span><span>' + groups[k].length + '</span></div><div class="group">' + groups[k].map((c) => rowHTML(c, '')).join('') + '</div>').join('') : '<p class="empty">No cameras match.</p>';
     }
   }
 
@@ -591,19 +618,22 @@
     $('scrim').addEventListener('click', closeSheets);
     document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', closeSheets));
     $('q').addEventListener('input', renderList);
-    document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('#listSheet .seg button').forEach((b) => b.addEventListener('click', () => {
       tab = b.dataset.tab;
-      document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
-      $('listMap').hidden = tab !== 'map'; $('listOff').hidden = tab !== 'official';
+      document.querySelectorAll('#listSheet .seg button').forEach((x) => x.classList.toggle('on', x === b));
+      $('listMap').hidden = tab !== 'near'; $('listOff').hidden = tab !== 'region';
       renderList();
     }));
-    $('listMap').addEventListener('click', (e) => {
+    const pick = (e) => {
       const r = e.target.closest('.row'); if (!r) return;
       const c = cams.find((x) => x.id === r.dataset.id); if (!c) return;
       closeSheets(); following = false; updateRecenter();
+      if (!map) return;
       map.flyTo({ center: [c.lon, c.lat], zoom: 16.5, pitch: 60, bearing: map.getBearing(), duration: 1600 });
       map.once('moveend', () => showCamPopup(c.id));
-    });
+    };
+    $('listMap').addEventListener('click', pick);
+    $('listOff').addEventListener('click', pick);
     $('chips').addEventListener('click', (e) => { const c = e.target.closest('[data-chip]'); if (!c) return; if (c.dataset.chip === 'test') { stopSim(); toast('Test stopped'); } if (c.dataset.chip === 'mark') { markMode = false; setChip('mark', null); } });
 
     const toggle = (id, key, after) => $(id).addEventListener('change', (e) => { S[key] = e.target.checked; saveSettings(); if (after) after(); });
@@ -627,7 +657,7 @@
       else { b.dataset.armed = '1'; b.textContent = 'Tap again to delete ' + mine.length; setTimeout(() => { delete b.dataset.armed; b.textContent = 'Delete all cameras I marked'; }, 4000); }
     });
     $('introGo').addEventListener('click', () => { $('intro').classList.add('gone'); LS.set('cw.intro', 1); startDrive(); });
-    $('introBrowse').addEventListener('click', () => { $('intro').classList.add('gone'); LS.set('cw.intro', 1); if (map && map.getZoom() < 6) map.flyTo({ center: [174.76, -36.85], zoom: 11, pitch: 55, bearing: -20, duration: 2500 }); });
+    $('introBrowse').addEventListener('click', () => { $('intro').classList.add('gone'); LS.set('cw.intro', 1); if (map && map.getZoom() < 6) map.flyTo({ center: [175.3, -37.8], zoom: 9.6, pitch: 50, bearing: -15, duration: 2500 }); });
   }
 
   window.addEventListener('error', (e) => toast('Something went wrong: ' + (e.message || 'unknown error')));
@@ -638,12 +668,15 @@
     if (LS.get('cw.intro', 0)) $('intro').classList.add('gone');
     bind();
     syncSettingsUI();
+    setSign(null);
     rebuildCams();
     try { initMap(); }
     catch (e) {
       console.error(e);
       const why = /webgl/i.test(String(e && e.message)) ? '3D graphics are turned off in this browser' : String((e && e.message) || 'unknown error').slice(0, 80);
-      $('map').innerHTML = '<p style="padding:150px 24px 0;color:#a9b3bf;font-size:16px">The map couldn\u2019t start here: ' + esc(why) + '. Camera alerts still work once you press Start.</p>';
+      const m = document.createElement('p'); m.id = 'mapfail';
+      m.textContent = 'The map couldn\u2019t start here: ' + why + '. Camera alerts still work once you press Start.';
+      document.body.appendChild(m);
     }
     loadOsmCameras(false);
     fetchLiveReports(); // hook, does nothing yet
