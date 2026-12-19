@@ -514,6 +514,7 @@
     el.textContent = speedKmh == null ? '--' : String(Math.round(speedKmh < 2 ? 0 : speedKmh));
     const frac = speedKmh == null ? 0 : Math.min(Math.max(speedKmh, 0) / 140, 1);
     $('ring').setAttribute('stroke-dasharray', (207 * frac).toFixed(1) + ' 277');
+    $('ring').style.opacity = frac > 0 ? 1 : 0;
     const lim = currentTarget && currentTarget.limit;
     $('speed').classList.toggle('over', !!(lim && speedKmh && speedKmh > lim + 2));
   }
@@ -563,11 +564,12 @@
     const q = $('q').value.trim().toLowerCase();
     if (tab === 'near') {
       const ref = fix || (map ? { lat: map.getCenter().lat, lon: map.getCenter().lng } : null);
-      let list = cams.map((c) => ({ c, d: ref ? G.distance(ref.lat, ref.lon, c.lat, c.lon) : 0 }));
+      let list = cams.map((c) => ({ c, d: ref ? G.distance(ref.lat, ref.lon, c.lat, c.lon) : null }));
       list = list.filter((x) => matches(x.c, q));
-      list.sort((a, b) => a.d - b.d);
+      if (ref) list.sort((a, b) => a.d - b.d);
       const shown = list.slice(0, 60);
-      $('listMap').innerHTML = shown.length ? '<div class="region"><span>' + (fix ? 'Nearest to you' : 'Nearest to the map centre') + '</span><span>' + list.length + '</span></div><div class="group">' + shown.map((x) => rowHTML(x.c, fmtDist(x.d))).join('') + '</div>' : '<p class="empty">No cameras match.</p>';
+      const head = fix ? 'Nearest to you' : ref ? 'Nearest to the map centre' : 'All cameras';
+      $('listMap').innerHTML = shown.length ? '<div class="region"><span>' + head + '</span><span>' + list.length + '</span></div><div class="group">' + shown.map((x) => rowHTML(x.c, x.d == null ? '' : fmtDist(x.d))).join('') + '</div>' : '<p class="empty">No cameras match.</p>';
     } else {
       const order = ['Northland', 'Auckland', 'Waikato', 'Bay of Plenty', 'Taranaki', "Hawke's Bay", 'Manawatu-Whanganui', 'Wellington', 'Canterbury', 'Otago', 'Southland'];
       const groups = {};
