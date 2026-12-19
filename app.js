@@ -41,7 +41,10 @@
   let meAdded = false;
 
   function rebuildCams() {
-    cams = G.mergeCameras([mine.map((c) => Object.assign({}, c, { type: 'custom' })), NZTA.list, DATA.SEED_CAMERAS, (osm && osm.cams) || []], 30);
+    const base = G.mergeCameras([mine.map((c) => Object.assign({}, c, { type: 'custom' })), NZTA.list, DATA.SEED_CAMERAS], 30);
+    // OpenStreetMap points are only added where no official camera is within 150 m, so one camera never alerts twice.
+    const extra = ((osm && osm.cams) || []).filter((o) => !base.some((k) => Math.abs(k.lat - o.lat) < 0.002 && G.distance(k.lat, k.lon, o.lat, o.lon) < 150));
+    cams = base.concat(G.mergeCameras([extra], 30));
     if (map && map.getSource('cams')) map.getSource('cams').setData(toGeoJSON(cams));
     if (map && map.getSource('zones')) map.getSource('zones').setData(zonesGeoJSON());
     renderDataNote();
