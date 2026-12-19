@@ -11,6 +11,7 @@ It is a GPS proximity alert app (like Waze or Radarbot). It does not detect rada
 - Camera list with search, distances and fly-to; the official NZTA site list for comparison.
 - Mark your own camera spots (saved on the phone).
 - Test mode: a simulated drive past the nearest camera.
+- Radio: paste any https audio stream (direct, .m3u8, .pls or .m3u) and keep listening while you browse the map. http:// streams are blocked by browsers on https sites.
 - Keep-screen-awake (Wake Lock), home-screen install (PWA manifest + offline shell).
 
 ## Camera data
@@ -28,4 +29,4 @@ Must be served over https (iPhone only gives location to secure sites). Any stat
 Then open the link in Safari on the iPhone, tap Share > Add to Home Screen.
 
 ## Files
-`index.html` (layout and styles), `app.js` (app), `geo.js` (distance/bearing/alert maths and OSM parsing), `cameras.js` (NZTA camera list), `data.js` (extra cameras), `sw.js` (offline shell), `manifest.webmanifest`, `icons/`, `vendor/` (MapLibre GL JS 4.7.1, BSD-3 licence).
+`index.html` (layout and styles), `app.js` (app), `geo.js` (distance/bearing/alert maths and OSM parsing), `cameras.js` (NZTA camera list), `data.js` (extra cameras), `radio.js` (stream player), `sw.js` (offline shell), `manifest.webmanifest`, `icons/`, `vendor/` (MapLibre GL JS 4.7.1, BSD-3 licence).

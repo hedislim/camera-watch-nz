@@ -386,6 +386,7 @@
   }
 
   function announce(near, stage) {
+    if (window.Radio) window.Radio.duck(stage === 3 ? 3500 : 2500);
     if (S.sound) beep(stage);
     if (S.voice && 'speechSynthesis' in window) {
       const m = Math.round(near.dist / 50) * 50;

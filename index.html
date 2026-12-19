@@ -88,7 +88,7 @@ body[data-stage] #prog{background:#fff}
 #go svg{width:18px;height:18px;fill:currentColor;stroke:none}
 #go.stop{background:#232831;color:var(--ink)}
 #go.stop svg{fill:var(--s3)}
-.ic{flex:none;width:54px;height:54px;border-radius:20px;display:grid;place-items:center;color:var(--ink);transition:background .2s,transform .12s}
+.ic{flex:none;width:50px;height:54px;border-radius:20px;display:grid;place-items:center;color:var(--ink);transition:background .2s,transform .12s}
 .ic:active,#go:active{transform:scale(.95)}
 .ic span{font:700 15px var(--num);letter-spacing:.3px}
 #recenter{position:fixed;z-index:5;right:calc(var(--sr) + var(--gut));bottom:calc(var(--sb) + 90px);height:46px;padding:0 18px 0 14px;border-radius:23px;display:flex;align-items:center;gap:8px;font:600 14px var(--ui);background:var(--accent);color:#fff;box-shadow:0 8px 24px rgba(61,139,255,.35);transition:opacity .25s,transform .25s var(--ease)}
@@ -173,6 +173,37 @@ body[data-stage="3"] .target{animation-duration:.75s}
 #intro .btn{font-size:16px;min-height:54px;border-radius:16px}
 #intro .fine{font-size:12.5px;color:var(--ink3);margin:14px 2px 0;line-height:1.5}
 #mapfail{position:fixed;z-index:3;left:24px;right:24px;top:calc(var(--st) + 150px);color:var(--ink2);font-size:15px;text-align:center}
+
+/* Stream player */
+#radio{position:fixed;z-index:6;left:calc(var(--sl) + var(--gut));right:calc(var(--sr) + var(--gut));bottom:calc(var(--sb) + 90px);border-radius:22px;padding:14px 14px 12px;opacity:0;transform:translateY(12px) scale(.98);pointer-events:none;transition:opacity .25s var(--ease),transform .3s var(--ease)}
+@media(min-width:720px){#radio{left:auto;width:400px}}
+body.radio-open #radio{opacity:1;transform:none;pointer-events:auto}
+#radio .rh{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+#radio .rh b{flex:1;font:700 17px var(--ui);letter-spacing:-.2px}
+#rForm{display:flex;gap:8px}
+#rUrl{flex:1;font:16px var(--ui);color:var(--ink);background:var(--raise);border:1px solid var(--hair);border-radius:14px;padding:0 14px;height:50px;outline:none}
+#rUrl:focus{border-color:var(--accent)}
+#rPlay,#rMiniPlay{flex:none;width:50px;height:50px;border-radius:14px;background:var(--accent);color:#fff;display:grid;place-items:center;transition:transform .12s}
+#rPlay:active,#rMiniPlay:active{transform:scale(.94)}
+#rPlay svg,#rMiniPlay svg{width:20px;height:20px;fill:currentColor}
+.rstat{min-height:20px;margin:8px 2px 0;font-size:13.5px;color:var(--ink2)}
+.rstat.ok{color:var(--go)}
+.rstat.bad{color:#ff8792}
+#rVolRow{display:flex;align-items:center;gap:10px;margin-top:6px;color:var(--ink2)}
+#rVol{flex:1;accent-color:var(--accent);height:28px}
+#radio .fine{font-size:12px;color:var(--ink3);margin:8px 2px 0;line-height:1.45}
+#rMini{position:fixed;z-index:5;left:calc(var(--sl) + var(--gut));bottom:calc(var(--sb) + 90px);display:none;align-items:center;gap:10px;height:50px;padding:0 4px 0 14px;border-radius:25px;max-width:calc(100% - 180px);cursor:pointer}
+body.radio-on:not(.radio-open) #rMini{display:flex}
+#rMini #rMiniName{font:600 14px var(--ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rMiniPlay{width:42px;height:42px;border-radius:21px}
+#rMiniPlay svg{width:16px;height:16px}
+.eq{display:flex;gap:2px;align-items:flex-end;height:16px;flex:none}
+.eq i{width:3px;height:30%;background:var(--go);border-radius:2px}
+body.radio-live .eq i{animation:eq .9s ease-in-out infinite}
+.eq i:nth-child(2){animation-delay:.2s!important}.eq i:nth-child(3){animation-delay:.4s!important}
+@keyframes eq{50%{height:100%}}
+#radioBtn.on{color:var(--go)}
+body.radio-live #radioBtn{color:var(--go)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -197,10 +228,20 @@ body[data-stage="3"] .target{animation-duration:.75s}
 <nav id="dock" class="glass">
   <button id="go" aria-label="Start driving"><svg viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></svg><span>Start</span></button>
   <button class="ic" id="view3d" aria-label="Switch 2D or 3D"><span>3D</span></button>
+  <button class="ic" id="radioBtn" aria-label="Radio"><svg class="i" viewBox="0 0 24 24"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="5" height="7" rx="2"/><rect x="16" y="14" width="5" height="7" rx="2"/></svg></button>
   <button class="ic" id="listBtn" aria-label="Cameras"><svg class="i" viewBox="0 0 24 24"><path d="M3 7h12v10H3z"/><path d="M15 10l6-3v10l-6-3"/></svg></button>
   <button class="ic" id="setBtn" aria-label="Settings"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
 </nav>
 <button class="hide" id="recenter" aria-label="Follow my position again"><svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M12 3l7 18-7-4-7 4z" fill="currentColor"/></svg>Re-centre</button>
+<section id="radio" class="glass" aria-label="Radio">
+  <div class="rh"><b>Radio</b><button class="close" id="rClose" aria-label="Hide radio"><svg class="i" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button></div>
+  <form id="rForm" autocomplete="off"><input id="rUrl" type="url" inputmode="url" placeholder="Paste a stream address (https://…)" spellcheck="false" autocapitalize="off"><button id="rPlay" type="submit" aria-label="Play stream"></button></form>
+  <div id="rStatus" class="rstat" aria-live="polite"></div>
+  <div id="rVolRow"><svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M4 9v6h4l5 4V5L8 9z"/></svg><input id="rVol" type="range" min="0" max="100" value="100" aria-label="Radio volume"></div>
+  <p class="fine" id="rVolNote" hidden>Use your iPhone's side buttons for volume.</p>
+  <p class="fine">Works with direct streams, .m3u8, .pls and .m3u links. The address must start with https://, because iPhone blocks http:// streams on secure sites like this one. It keeps playing while you browse the map.</p>
+</section>
+<div id="rMini" class="glass" role="group" aria-label="Radio playing"><span class="eq" aria-hidden="true"><i></i><i></i><i></i></span><span id="rMiniName">Radio</span><button id="rMiniPlay" aria-label="Play or pause radio"></button></div>
 <div id="toast" class="glass" role="status"></div>
 <div id="scrim"></div>
 
@@ -271,9 +312,10 @@ body[data-stage="3"] .target{animation-duration:.75s}
 </div>
 
 <script src="vendor/maplibre-gl.js"></script>
-<script src="geo.js?v=6"></script>
-<script src="data.js?v=6"></script>
-<script src="cameras.js?v=6"></script>
-<script src="app.js?v=6"></script>
+<script src="geo.js?v=7"></script>
+<script src="data.js?v=7"></script>
+<script src="cameras.js?v=7"></script>
+<script src="radio.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
