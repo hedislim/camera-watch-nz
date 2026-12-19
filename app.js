@@ -17,7 +17,7 @@
 
   const STYLES = { night: 'https://tiles.openfreemap.org/styles/dark', day: 'https://tiles.openfreemap.org/styles/liberty' };
   const DEM_TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
-  const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+  const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
   const NZ_BBOX = '-47.8,165.8,-33.9,179.1';
   const OSM_QUERY = '[out:json][timeout:90];(node["highway"="speed_camera"](' + NZ_BBOX + ');relation["type"="enforcement"]["enforcement"~"^(maxspeed|traffic_signals|average_speed)$"](' + NZ_BBOX + '););out body;>;out skel qt;';
   const OSM_KEY = 'cw.osm.v1';
@@ -642,7 +642,8 @@
     try { initMap(); }
     catch (e) {
       console.error(e);
-      $('map').innerHTML = '<p style="padding:140px 24px;color:#a9b3bf;font-size:16px">The 3D map couldn\u2019t start on this browser (' + esc(e && e.message) + '). Alerts still work once you press Start.</p>';
+      const why = /webgl/i.test(String(e && e.message)) ? '3D graphics are turned off in this browser' : String((e && e.message) || 'unknown error').slice(0, 80);
+      $('map').innerHTML = '<p style="padding:150px 24px 0;color:#a9b3bf;font-size:16px">The map couldn\u2019t start here: ' + esc(why) + '. Camera alerts still work once you press Start.</p>';
     }
     loadOsmCameras(false);
     fetchLiveReports(); // hook, does nothing yet
