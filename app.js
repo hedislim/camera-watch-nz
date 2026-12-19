@@ -301,6 +301,10 @@
     fix = { lat: raw.lat, lon: raw.lon, speed: v, heading: moving ? heading : null, t: raw.t };
     lastFixRaw = raw;
 
+    renderSpeed();
+    evaluateAlerts();
+    if (!map || !meMarker) return; // map failed to start: alerts still run
+
     // Smoothly animate between fixes.
     const from = anim ? currentAnimPos() : prev ? { lat: prev.lat, lon: prev.lon, brg: map.getBearing() } : null;
     const dur = prev ? Math.min(Math.max(raw.t - prev.t, 300), 2000) : 0;
@@ -309,9 +313,6 @@
     if (heading != null) meMarker.setRotation(heading);
     if (!prev && following) map.jumpTo({ center: [fix.lon, fix.lat], zoom: 16, pitch: pitch3d ? 60 : 0, bearing: S.course && heading != null ? heading : 0 });
     if (!rafOn) { rafOn = true; requestAnimationFrame(tick); }
-
-    renderSpeed();
-    evaluateAlerts();
   }
 
   function currentAnimPos() {
@@ -361,6 +362,7 @@
     currentStage = stage;
     currentTarget = near && near.cam;
     if (stage) document.body.dataset.stage = String(stage); else delete document.body.dataset.stage;
+    if (!targetMarker) return;
     if (stage && near) targetMarker.setLngLat([near.cam.lon, near.cam.lat]).addTo(map);
     else targetMarker.remove();
   }
@@ -430,7 +432,7 @@
     setChip('gps', fix ? null : 'Finding your location…');
     updateRecenter();
     requestWake();
-    if (anim && !rafOn) { rafOn = true; requestAnimationFrame(tick); }
+    if (anim && map && !rafOn) { rafOn = true; requestAnimationFrame(tick); }
     renderNext(null);
   }
   function stopDrive() {
@@ -451,7 +453,7 @@
 
   // ---------- Simulated drive (to test alerts without driving) ----------
   function startSim() {
-    const center = fix || (() => { const c = map.getCenter(); return { lat: c.lat, lon: c.lng }; })();
+    const center = fix || (map ? (() => { const c = map.getCenter(); return { lat: c.lat, lon: c.lng }; })() : { lat: -36.85, lon: 174.76 });
     let target = null, best = Infinity;
     for (const c of activeCams()) { const d = G.distance(center.lat, center.lon, c.lat, c.lon); if (d < best) { best = d; target = c; } }
     if (!target) { toast('No cameras loaded yet'); return; }
@@ -625,17 +627,23 @@
       else { b.dataset.armed = '1'; b.textContent = 'Tap again to delete ' + mine.length; setTimeout(() => { delete b.dataset.armed; b.textContent = 'Delete all cameras I marked'; }, 4000); }
     });
     $('introGo').addEventListener('click', () => { $('intro').classList.add('gone'); LS.set('cw.intro', 1); startDrive(); });
-    $('introBrowse').addEventListener('click', () => { $('intro').classList.add('gone'); LS.set('cw.intro', 1); if (map.getZoom() < 6) map.flyTo({ center: [174.76, -36.85], zoom: 11, pitch: 55, bearing: -20, duration: 2500 }); });
+    $('introBrowse').addEventListener('click', () => { $('intro').classList.add('gone'); LS.set('cw.intro', 1); if (map && map.getZoom() < 6) map.flyTo({ center: [174.76, -36.85], zoom: 11, pitch: 55, bearing: -20, duration: 2500 }); });
   }
+
+  window.addEventListener('error', (e) => toast('Something went wrong: ' + (e.message || 'unknown error')));
 
   // ---------- Boot ----------
   function boot() {
     if (!window.maplibregl) { document.body.innerHTML = '<p style="padding:24px">The map library didn\u2019t load. Check your connection and reload.</p>'; return; }
     if (LS.get('cw.intro', 0)) $('intro').classList.add('gone');
-    rebuildCams();
-    initMap();
     bind();
     syncSettingsUI();
+    rebuildCams();
+    try { initMap(); }
+    catch (e) {
+      console.error(e);
+      $('map').innerHTML = '<p style="padding:140px 24px;color:#a9b3bf;font-size:16px">The 3D map couldn\u2019t start on this browser (' + esc(e && e.message) + '). Alerts still work once you press Start.</p>';
+    }
     loadOsmCameras(false);
     fetchLiveReports(); // hook, does nothing yet
     if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
