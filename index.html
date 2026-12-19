@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<title>Camera Watch NZ</title>
+<meta name="description" content="Speed camera alerts for New Zealand drivers: a live 3D map of known fixed speed and red-light cameras, with staged sound and on-screen warnings as you approach one.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0c1015">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Camera Watch">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<style>
+:root{
+  --bg:#0c1015; --panel:rgba(18,23,30,.86); --panel-solid:#141a22; --line:rgba(255,255,255,.09);
+  --ink:#f3f5f7; --ink2:#a9b3bf; --ink3:#6f7a87;
+  --ring:#e4002b; --go:#2fd27a; --s1:#ffb21e; --s2:#ff7a1a; --s3:#ff2b3a;
+  --num:"Barlow Semi Condensed",-apple-system,"SF Pro Display",system-ui,sans-serif;
+  --ui:Inter,-apple-system,"SF Pro Text",system-ui,sans-serif;
+  --st:env(safe-area-inset-top,0px); --sb:env(safe-area-inset-bottom,0px);
+  --sl:env(safe-area-inset-left,0px); --sr:env(safe-area-inset-right,0px);
+  --alert:transparent;
+}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 var(--ui);overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #7cc4ff;outline-offset:2px}
+#map{position:fixed;inset:0}
+.maplibregl-ctrl-attrib{font-size:11px;background:rgba(12,16,21,.7)!important;color:var(--ink3)}
+.maplibregl-ctrl-attrib a{color:var(--ink2)}
+.maplibregl-ctrl-bottom-left{bottom:calc(var(--sb) + 96px)}
+.maplibregl-ctrl-bottom-right{bottom:calc(var(--sb) + 96px)}
+
+/* Screen-edge glow so an alert reaches your peripheral vision */
+#edge{position:fixed;inset:0;pointer-events:none;z-index:4;box-shadow:inset 0 0 0 0 var(--alert);transition:box-shadow .35s ease}
+body[data-stage="1"] #edge{--alert:var(--s1);box-shadow:inset 0 0 40px 10px var(--alert)}
+body[data-stage="2"] #edge{--alert:var(--s2);box-shadow:inset 0 0 60px 16px var(--alert);animation:edge 1.2s ease-in-out infinite}
+body[data-stage="3"] #edge{--alert:var(--s3);box-shadow:inset 0 0 80px 24px var(--alert);animation:edge .6s ease-in-out infinite}
+@keyframes edge{50%{opacity:.45}}
+
+/* Top HUD */
+#hud{position:fixed;z-index:5;top:calc(var(--st) + 10px);left:calc(var(--sl) + 10px);right:calc(var(--sr) + 10px);display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;pointer-events:none}
+.card{background:var(--panel);-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);border:1px solid var(--line);border-radius:22px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+#speed{padding:10px 16px 8px;text-align:center;min-width:104px;transition:background .3s}
+#speed b{display:block;font:800 54px/0.95 var(--num);font-variant-numeric:tabular-nums;letter-spacing:-1px}
+#speed small{font:600 13px var(--ui);color:var(--ink2)}
+#speed.over{background:rgba(160,10,25,.9)}
+#speed.over small{color:#ffd0d4}
+#next{display:flex;align-items:center;gap:12px;padding:10px 14px;transition:background .3s,transform .3s;pointer-events:auto}
+#next .txt{flex:1;min-width:0}
+#next .dist{font:800 38px/1 var(--num);font-variant-numeric:tabular-nums}
+#next .dist i{font:600 18px var(--num);font-style:normal;color:var(--ink2);margin-left:2px}
+#next .name{font-size:14px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#next .kind{font:600 12px var(--ui);color:var(--ink3);text-transform:none}
+#next.idle .dist{font:700 22px/1.15 var(--num);color:var(--ink2)}
+body[data-stage="1"] #next{background:rgba(120,78,0,.92)}
+body[data-stage="2"] #next{background:rgba(150,56,0,.94)}
+body[data-stage="3"] #next{background:rgba(170,10,24,.95);transform:scale(1.02)}
+body[data-stage] #next .name,body[data-stage] #next .dist i{color:rgba(255,255,255,.85)}
+
+/* NZ speed-limit roundel */
+.roundel{flex:none;width:56px;height:56px;border-radius:50%;background:#fff;border:7px solid var(--ring);display:grid;place-items:center;color:#111;font:800 22px/1 var(--num);letter-spacing:-.5px}
+.roundel.none{background:#fff;color:#111;font-size:12px;font-family:var(--ui);font-weight:700}
+.roundel.rl{border-color:#222;background:#222;color:#fff;position:relative}
+.roundel svg{width:30px;height:30px}
+
+/* Bottom bar */
+#bar{position:fixed;z-index:5;left:calc(var(--sl) + 10px);right:calc(var(--sr) + 10px);bottom:calc(var(--sb) + 10px);display:flex;gap:8px;align-items:center;padding:8px}
+.ic{flex:none;width:52px;height:52px;border-radius:16px;display:grid;place-items:center;background:rgba(255,255,255,.06);transition:background .2s,transform .1s}
+.ic:active{transform:scale(.94)}
+.ic svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ic.on{background:#2a6df4;color:#fff}
+.ic.hide{display:none}
+.ic span{font:800 15px var(--num)}
+#go{flex:1;height:52px;border-radius:16px;background:var(--go);color:#04140b;font:700 18px var(--ui);display:flex;align-items:center;justify-content:center;gap:8px;transition:background .25s,transform .1s}
+#go:active{transform:scale(.98)}
+#go.stop{background:#2b323c;color:#fff}
+#go svg{width:20px;height:20px;fill:currentColor}
+
+#recenter{position:fixed;z-index:5;right:calc(var(--sr) + 14px);bottom:calc(var(--sb) + 92px);display:flex;align-items:center;gap:8px;padding:0 18px;height:48px;border-radius:24px;font:600 15px var(--ui);color:#fff;background:#2a6df4;border:0}
+#recenter svg{width:18px;height:18px;fill:#fff}
+#recenter.hide{display:none}
+/* Chips & toasts */
+#chips{position:fixed;z-index:5;left:0;right:0;top:calc(var(--st) + 118px);display:flex;justify-content:center;gap:8px;pointer-events:none;flex-wrap:wrap;padding:0 12px}
+.chip{pointer-events:auto;font:600 13px var(--ui);padding:8px 14px;border-radius:999px;background:var(--panel);border:1px solid var(--line);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+.chip.warn{background:rgba(120,78,0,.92)}
+.chip.test{background:#5b2bd6}
+#toast{position:fixed;z-index:9;left:50%;bottom:calc(var(--sb) + 150px);transform:translate(-50%,20px);opacity:0;transition:.3s;pointer-events:none;background:var(--panel-solid);border:1px solid var(--line);padding:10px 16px;border-radius:14px;font-size:15px;max-width:calc(100% - 32px);text-align:center}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* Sheets */
+#scrim{position:fixed;inset:0;z-index:7;background:rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .25s}
+#scrim.show{opacity:1;pointer-events:auto}
+.sheet{position:fixed;z-index:8;left:0;right:0;bottom:0;max-height:82%;display:flex;flex-direction:column;background:var(--panel-solid);border-radius:24px 24px 0 0;border-top:1px solid var(--line);transform:translateY(105%);transition:transform .32s cubic-bezier(.2,.8,.2,1);padding-bottom:var(--sb);-webkit-user-select:text;user-select:text}
+.sheet.show{transform:none}
+@media(min-width:700px){.sheet{left:auto;right:16px;bottom:16px;width:420px;border-radius:24px;border:1px solid var(--line);max-height:calc(100% - 32px)}}
+.sh-head{display:flex;align-items:center;gap:10px;padding:14px 16px 8px}
+.sh-head h2{flex:1;margin:0;font:700 22px/1.1 var(--ui)}
+.grab{width:40px;height:5px;border-radius:3px;background:rgba(255,255,255,.18);margin:8px auto 0}
+.sh-body{overflow:auto;padding:4px 16px 18px;-webkit-overflow-scrolling:touch}
+.close{width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.08);display:grid;place-items:center}
+.close svg{width:18px;height:18px;stroke:currentColor;stroke-width:2.5;fill:none}
+.tabs{display:flex;gap:4px;background:rgba(255,255,255,.06);padding:4px;border-radius:12px;margin:4px 0 10px}
+.tabs button{flex:1;padding:9px;border-radius:9px;font:600 14px var(--ui);color:var(--ink2)}
+.tabs button.on{background:#2b333e;color:var(--ink)}
+.search{width:100%;font:16px var(--ui);color:var(--ink);background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:12px;padding:11px 14px;margin-bottom:8px}
+.row{display:flex;align-items:center;gap:12px;padding:10px 4px;border-bottom:1px solid var(--line);width:100%;text-align:left}
+.row:last-child{border-bottom:0}
+.row .roundel{width:40px;height:40px;border-width:5px;font-size:16px}
+.row .t{flex:1;min-width:0}
+.row .t b{display:block;font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .t span{font-size:13px;color:var(--ink2)}
+.row .d{font:700 17px var(--num);color:var(--ink2);white-space:nowrap}
+.tag{display:inline-block;font:600 11px var(--ui);padding:2px 7px;border-radius:6px;background:rgba(255,255,255,.08);color:var(--ink2);margin-left:6px;vertical-align:1px}
+.dot{flex:none;width:12px;height:12px;border-radius:50%}
+.region{font:700 13px var(--ui);color:var(--ink3);margin:14px 0 2px}
+.note{font-size:14px;color:var(--ink2);background:rgba(255,255,255,.05);border-radius:12px;padding:10px 12px;margin:8px 0}
+.note b{color:var(--ink)}
+.set{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.set label{flex:1}
+.set label small{display:block;color:var(--ink3);font-size:13px}
+.sw{appearance:none;-webkit-appearance:none;flex:none;width:52px;height:32px;border-radius:16px;background:#3a424d;position:relative;transition:background .2s;cursor:pointer}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#fff;transition:transform .2s}
+.sw:checked{background:var(--go)}
+.sw:checked::after{transform:translateX(20px)}
+.seg{display:flex;gap:4px;background:rgba(255,255,255,.06);padding:4px;border-radius:12px}
+.seg button{padding:8px 11px;border-radius:9px;font:600 13px var(--ui);color:var(--ink2);min-height:36px}
+.seg button.on{background:#2b333e;color:var(--ink)}
+.btn{display:block;width:100%;padding:13px;border-radius:14px;background:rgba(255,255,255,.08);font:600 15px var(--ui);margin-top:10px;min-height:48px}
+.btn.primary{background:#2a6df4;color:#fff}
+.btn.danger{background:rgba(255,43,58,.16);color:#ff8b94}
+h3{font:700 15px var(--ui);margin:18px 0 4px;color:var(--ink)}
+p{margin:6px 0}
+
+/* Map markers */
+.me{width:46px;height:46px;display:grid;place-items:center}
+.me .pulse{position:absolute;width:46px;height:46px;border-radius:50%;background:rgba(42,109,244,.28);animation:pulse 2s ease-out infinite}
+.me svg{position:relative;width:34px;height:34px;filter:drop-shadow(0 2px 6px rgba(0,0,0,.6))}
+@keyframes pulse{from{transform:scale(.5);opacity:1}to{transform:scale(1.6);opacity:0}}
+.target{width:70px;height:70px;border-radius:50%;border:3px solid var(--s1);animation:tgt 1.4s ease-out infinite;pointer-events:none}
+body[data-stage="2"] .target{border-color:var(--s2)}
+body[data-stage="3"] .target{border-color:var(--s3);animation-duration:.8s}
+@keyframes tgt{from{transform:scale(.4);opacity:1}to{transform:scale(1.4);opacity:0}}
+.maplibregl-popup-content{background:var(--panel-solid);color:var(--ink);border-radius:16px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.5);font:14px/1.4 var(--ui);border:1px solid var(--line)}
+.maplibregl-popup-tip{border-top-color:var(--panel-solid)!important;border-bottom-color:var(--panel-solid)!important}
+.maplibregl-popup-close-button{color:var(--ink2);font-size:20px;padding:2px 8px}
+.pop b{font-size:15px;display:block;margin-right:18px}
+.pop span{color:var(--ink2);display:block}
+.pop button{margin-top:8px;padding:8px 12px;border-radius:10px;background:rgba(255,43,58,.16);color:#ff8b94;font-weight:600}
+
+/* Start screen */
+#intro{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;justify-content:flex-end;background:linear-gradient(180deg,rgba(12,16,21,.2) 0%,rgba(12,16,21,.85) 45%,#0c1015 75%);padding:calc(var(--st) + 24px) calc(var(--sr) + 22px) calc(var(--sb) + 22px) calc(var(--sl) + 22px);transition:opacity .4s}
+#intro.gone{opacity:0;pointer-events:none}
+#intro .logo{width:84px;height:84px;margin-bottom:18px}
+#intro h1{font:800 44px/1 var(--num);margin:0 0 10px;letter-spacing:-.5px}
+#intro p{color:var(--ink2);max-width:34em;font-size:16px}
+#intro ul{list-style:none;padding:0;margin:14px 0 18px;display:grid;gap:8px;color:var(--ink2);font-size:15px}
+#intro li{display:flex;gap:10px;align-items:flex-start}
+#intro li i{flex:none;width:22px;height:22px;border-radius:50%;background:rgba(47,210,122,.16);color:var(--go);display:grid;place-items:center;font-style:normal;font-weight:700;font-size:13px}
+#intro .btn{font-size:17px;padding:16px}
+#intro .fine{font-size:13px;color:var(--ink3);margin-top:12px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="map" aria-label="Map"></div>
+<div id="edge"></div>
+
+<div id="hud">
+  <div id="speed" class="card" aria-live="off"><b id="spd">--</b><small>km/h</small></div>
+  <button id="next" class="card idle" aria-live="polite">
+    <div id="nextSign" class="roundel none">CAM</div>
+    <div class="txt"><div class="dist" id="nextDist">Press Start</div><div class="name" id="nextName">Alerts for fixed NZ cameras</div></div>
+  </button>
+</div>
+<div id="chips"></div>
+
+<div id="bar" class="card">
+  <button id="go" aria-label="Start driving"><svg viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></svg><span>Start</span></button>
+  <button class="ic" id="view3d" aria-label="Switch 2D or 3D"><span>3D</span></button>
+  <button class="ic" id="listBtn" aria-label="Camera list"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg></button>
+  <button class="ic" id="setBtn" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+</div>
+<button class="card hide" id="recenter" aria-label="Follow my position again"><svg viewBox="0 0 24 24"><path d="M12 2l7 19-7-4-7 4z"/></svg>Re-centre</button>
+<div id="toast" role="status"></div>
+<div id="scrim"></div>
+
+<!-- Camera list -->
+<section class="sheet" id="listSheet" aria-label="Cameras">
+  <div class="grab"></div>
+  <div class="sh-head"><h2>Cameras</h2><button class="close" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sh-body">
+    <div class="tabs"><button class="on" data-tab="map" id="tabMap">On the map</button><button data-tab="official" id="tabOff">Official list</button></div>
+    <input class="search" id="q" type="search" placeholder="Search road or suburb" autocomplete="off">
+    <div id="listMap"></div>
+    <div id="listOff" hidden></div>
+  </div>
+</section>
+
+<!-- Settings -->
+<section class="sheet" id="setSheet" aria-label="Settings">
+  <div class="grab"></div>
+  <div class="sh-head"><h2>Settings</h2><button class="close" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sh-body">
+    <h3>Alerts</h3>
+    <div class="set"><label for="sSound">Warning beeps<small>Turn the iPhone's silent switch off to hear them</small></label><input type="checkbox" class="sw" id="sSound"></div>
+    <div class="set"><label for="sVoice">Spoken warnings<small>"Speed camera, 300 metres"</small></label><input type="checkbox" class="sw" id="sVoice"></div>
+    <div class="set"><label>Warn me at<small id="stagesLbl"></small></label><div class="seg" id="sStages"><button data-v="early">Early</button><button data-v="std">Normal</button><button data-v="late">Late</button></div></div>
+    <div class="set"><label for="sRL">Red-light cameras<small>Include intersection cameras in alerts</small></label><input type="checkbox" class="sw" id="sRL"></div>
+    <div class="set"><label for="sWake">Keep screen awake<small id="wakeLbl">While driving</small></label><input type="checkbox" class="sw" id="sWake"></div>
+
+    <h3>Map</h3>
+    <div class="set"><label>Map style</label><div class="seg" id="sStyle"><button data-v="night">Night</button><button data-v="day">Day</button><button data-v="auto">Auto</button></div></div>
+    <div class="set"><label for="sTerrain">3D terrain<small>Hills and valleys in tilted view</small></label><input type="checkbox" class="sw" id="sTerrain"></div>
+    <div class="set"><label for="sBld">3D buildings</label><input type="checkbox" class="sw" id="sBld"></div>
+    <div class="set"><label for="sCourse">Rotate map with my heading<small>Off keeps north up while driving</small></label><input type="checkbox" class="sw" id="sCourse"></div>
+
+    <h3>Camera data</h3>
+    <div class="note" id="dataNote">Loading…</div>
+    <button class="btn" id="refresh">Refresh camera data</button>
+    <button class="btn" id="markHere">Mark a camera at my position</button>
+    <button class="btn" id="markMap">Mark a camera on the map</button>
+    <button class="btn primary" id="testBtn">Test the alerts (simulated drive)</button>
+
+    <h3>What this covers</h3>
+    <p class="note">This app knows where <b>fixed</b> speed, red-light and average-speed cameras are and warns you as you approach. It can't detect radar, mobile camera vans or police patrols. Camera positions come from OpenStreetMap's community-mapped data plus official NZ records, and the list may be incomplete. Always drive to the posted limit.</p>
+    <p class="note">Map © OpenStreetMap contributors, tiles by OpenFreeMap and OpenMapTiles, terrain from AWS Terrain Tiles. Official site names from NZTA (July 2024).</p>
+    <button class="btn danger" id="clearMine">Delete all cameras I marked</button>
+  </div>
+</section>
+
+<!-- First-run / start screen -->
+<div id="intro">
+  <svg class="logo" viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="38" fill="#fff" stroke="#e4002b" stroke-width="8"/><rect x="22" y="31" width="33" height="24" rx="5" fill="#111"/><path d="M55 37l10-5v20l-10-5z" fill="#111"/><circle cx="34" cy="43" r="6" fill="#fff"/><circle cx="34" cy="43" r="3" fill="#111"/></svg>
+  <h1>Camera Watch NZ</h1>
+  <p>Warnings for New Zealand's fixed safety cameras, on a live 3D map.</p>
+  <ul>
+    <li><i>1</i><span>Beeps and a coloured alert at 500, 300 and 100 metres before a camera ahead of you.</span></li>
+    <li><i>2</i><span>Your live speed from GPS, and the limit at the camera when it's known.</span></li>
+    <li><i>3</i><span>Drag, pinch, tilt and twist the map to explore. Tap a camera for details.</span></li>
+  </ul>
+  <button class="btn primary" id="introGo">Allow location and start</button>
+  <button class="btn" id="introBrowse">Just browse the map</button>
+  <p class="fine">Fixed cameras only, not mobile vans or police radar. Needs location access, and sound on for beeps. Tip: tap Share, then Add to Home Screen, to open it full screen.</p>
+</div>
+
+<script src="vendor/maplibre-gl.js"></script>
+<script src="geo.js"></script>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
